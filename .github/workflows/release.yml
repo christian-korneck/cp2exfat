@@ -1,0 +1,100 @@
+# Builds a GitHub release with all executables and packages for v* tags.
+name: release
+
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    env:
+      # Keep in sync with flatpak.runtime_version in .goreleaser.yaml.
+      FLATPAK_RUNTIME: "25.08"
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+
+      - uses: actions/setup-go@v7
+        with:
+          go-version: stable
+
+      # GoReleaser fails if a packaging tool is missing. A tool that cannot be
+      # installed only drops its package format (with a warning), it does not
+      # block the release.
+      - name: Install packaging tools
+        id: tools
+        run: |
+          skip=()
+          warn() { echo "::warning::$*"; }
+
+          install_snapcraft() {
+            sudo snap install snapcraft --classic
+          }
+          install_makeself() {
+            sudo apt-get install -yq makeself
+          }
+          install_flatpak() {
+            sudo apt-get install -yq flatpak flatpak-builder qemu-user-static || return
+            flatpak remote-add --user --if-not-exists flathub \
+              https://dl.flathub.org/repo/flathub.flatpakrepo || return
+            for arch in x86_64 aarch64; do
+              flatpak install --user --noninteractive --arch="$arch" flathub \
+                "org.freedesktop.Platform//$FLATPAK_RUNTIME" \
+                "org.freedesktop.Sdk//$FLATPAK_RUNTIME" || return
+            done
+          }
+          # Chocolatey has no Linux build; run its official image through a
+          # wrapper, with the workspace mounted at the same path.
+          install_choco() {
+            docker pull -q chocolatey/choco:latest-linux || return
+            sudo tee /usr/local/bin/choco > /dev/null <<'EOF'
+          #!/bin/sh
+          exec docker run --rm -v "$GITHUB_WORKSPACE:$GITHUB_WORKSPACE" -w "$PWD" \
+            --entrypoint choco chocolatey/choco:latest-linux "$@"
+          EOF
+            sudo chmod 0755 /usr/local/bin/choco
+            choco --version
+          }
+
+          sudo apt-get update -q || warn "apt-get update failed"
+          install_snapcraft || { warn "snapcraft unavailable: no snap packages"; skip+=(snapcraft); }
+          install_makeself || { warn "makeself unavailable: no makeself installers"; skip+=(makeself); }
+          install_flatpak || { warn "flatpak-builder unavailable: no flatpak bundles"; skip+=(flatpak); }
+          install_choco || { warn "choco unavailable: no Chocolatey package"; skip+=(chocolatey); }
+
+          if [ ${#skip[@]} -gt 0 ]; then
+            echo "skip=--skip=$(IFS=,; echo "${skip[*]}")" >> "$GITHUB_OUTPUT"
+          fi
+
+      - uses: goreleaser/goreleaser-action@v7
+        with:
+          distribution: goreleaser
+          version: "~> v2"
+          args: release --clean ${{ steps.tools.outputs.skip }}
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+      # GoReleaser does not upload snaps and Chocolatey packages to the
+      # release itself; attach them and add them to checksums.txt.
+      - name: Attach snaps and Chocolatey package
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          mapfile -t files < <(find dist -maxdepth 2 -type f \( -name '*.snap' -o -name '*.nupkg' \) | sort)
+          if [ ${#files[@]} -eq 0 ]; then
+            exit 0
+          fi
+          for f in "${files[@]}"; do
+            (cd "$(dirname "$f")" && sha256sum "$(basename "$f")")
+          done >> dist/checksums.txt
+          gh release upload "$GITHUB_REF_NAME" "${files[@]}" dist/checksums.txt --clobber
+
+      - name: Publish release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release edit "$GITHUB_REF_NAME" --draft=false

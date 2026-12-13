@@ -1,0 +1,379 @@
+# GoReleaser configuration (open-source edition, v2).
+#
+# Releases are built by .github/workflows/release.yml for v* tags. Locally:
+#
+#   goreleaser check
+#   goreleaser release --snapshot --clean --skip=snapcraft,flatpak,chocolatey
+#
+# snapcraft, flatpak (flatpak-builder plus the runtime below), makeself and
+# choco must be installed for their packages to be built.
+version: 2
+
+project_name: cp2exfat
+
+before:
+  hooks:
+    # Distribution packages ship the man page gzip-compressed.
+    - sh -c "mkdir -p build && gzip -9nc man/cp2exfat.1 > build/cp2exfat.1.gz"
+
+snapshot:
+  # Numeric, so that every package format accepts it.
+  version_template: "{{ incpatch .Version }}"
+
+builds:
+  # Static executables for every supported OS and architecture; these are
+  # archived and attached to the release.
+  - id: cp2exfat
+    main: ./cmd/cp2exfat
+    binary: cp2exfat
+    env: [CGO_ENABLED=0]
+    flags: [-trimpath]
+    ldflags: [-s -w]
+    mod_timestamp: "{{ .CommitTimestamp }}"
+    targets:
+      - aix_ppc64_power8
+      - darwin_amd64_v1
+      - darwin_arm64_v8.0
+      - dragonfly_amd64_v1
+      - freebsd_386_sse2
+      - freebsd_amd64_v1
+      - freebsd_arm_6
+      - freebsd_arm_7
+      - freebsd_arm64_v8.0
+      - illumos_amd64_v1
+      - linux_386_sse2
+      - linux_amd64_v1
+      - linux_arm_5
+      - linux_arm_6
+      - linux_arm_7
+      - linux_arm64_v8.0
+      - linux_loong64
+      - linux_mips_hardfloat
+      - linux_mips_softfloat
+      - linux_mipsle_hardfloat
+      - linux_mipsle_softfloat
+      - linux_mips64_hardfloat
+      - linux_mips64_softfloat
+      - linux_mips64le_hardfloat
+      - linux_mips64le_softfloat
+      - linux_ppc64_power8
+      - linux_ppc64le_power8
+      - linux_riscv64_rva20u64
+      - linux_s390x
+      - netbsd_386_sse2
+      - netbsd_amd64_v1
+      - netbsd_arm_6
+      - netbsd_arm_7
+      - netbsd_arm64_v8.0
+      - openbsd_386_sse2
+      - openbsd_amd64_v1
+      - openbsd_arm_6
+      - openbsd_arm_7
+      - openbsd_arm64_v8.0
+      - openbsd_ppc64_power8
+      - openbsd_riscv64_rva20u64
+      - plan9_386_sse2
+      - plan9_amd64_v1
+      - plan9_arm_6
+      - plan9_arm_7
+      - solaris_amd64_v1
+      - windows_386_sse2
+      - windows_amd64_v1
+      - windows_arm64_v8.0
+
+  # Linux distribution packages: amd64, 386, arm64 and arm (ARMv7, which is
+  # deb armhf, rpm armv7hl, apk armv7 and Arch armv7h).
+  - id: pkg
+    main: ./cmd/cp2exfat
+    binary: cp2exfat
+    env: [CGO_ENABLED=0]
+    flags: [-trimpath]
+    ldflags: [-s -w]
+    mod_timestamp: "{{ .CommitTimestamp }}"
+    targets:
+      - linux_386_sse2
+      - linux_amd64_v1
+      - linux_arm_7
+      - linux_arm64_v8.0
+
+  # Snaps: the current snap bases do not exist for i386.
+  - id: snap
+    main: ./cmd/cp2exfat
+    binary: cp2exfat
+    env: [CGO_ENABLED=0]
+    flags: [-trimpath]
+    ldflags: [-s -w]
+    mod_timestamp: "{{ .CommitTimestamp }}"
+    targets:
+      - linux_amd64_v1
+      - linux_arm_7
+      - linux_arm64_v8.0
+
+  # Termux packages take Android binaries; arm64 is the only Android target
+  # that builds without cgo.
+  - id: termux
+    main: ./cmd/cp2exfat
+    binary: cp2exfat
+    env: [CGO_ENABLED=0]
+    flags: [-trimpath]
+    ldflags: [-s -w]
+    mod_timestamp: "{{ .CommitTimestamp }}"
+    targets:
+      - android_arm64_v8.0
+
+universal_binaries:
+  # A macOS universal binary in addition to the amd64 and arm64 ones.
+  - ids: [cp2exfat]
+    replace: false
+
+archives:
+  - id: archives
+    ids: [cp2exfat]
+    formats: [tar.gz]
+    format_overrides:
+      - goos: windows
+        formats: [zip]
+    files:
+      - README.md
+      - LICENSE
+      - man/cp2exfat.1
+
+source:
+  enabled: true
+  prefix_template: "{{ .ProjectName }}-{{ .Version }}/"
+
+nfpms:
+  - id: linux
+    ids: [pkg]
+    package_name: cp2exfat
+    formats: [deb, rpm, apk, archlinux, ipk]
+    vendor: Christian Korneck
+    homepage: https://github.com/christian-korneck/cp2exfat
+    maintainer: Christian Korneck <christian@korneck.de>
+    description: &description |-
+      Copy files and directory trees to exFAT file systems like cp(1).
+      Anything exFAT cannot store, such as invalid characters in names,
+      names that differ only in case, symbolic links or special files, is
+      adapted automatically and reported as a warning.
+    license: MIT
+    section: utils
+    priority: optional
+    bindir: /usr/bin
+    contents:
+      - src: build/cp2exfat.1.gz
+        dst: /usr/share/man/man1/cp2exfat.1.gz
+        file_info:
+          mode: 0644
+      - src: README.md
+        dst: /usr/share/doc/cp2exfat/README.md
+        file_info:
+          mode: 0644
+      - src: LICENSE
+        dst: /usr/share/doc/cp2exfat/copyright
+        packager: deb
+        file_info:
+          mode: 0644
+      - src: LICENSE
+        dst: /usr/share/licenses/cp2exfat/LICENSE
+        packager: rpm
+        file_info:
+          mode: 0644
+      - src: LICENSE
+        dst: /usr/share/licenses/cp2exfat/LICENSE
+        packager: apk
+        file_info:
+          mode: 0644
+      - src: LICENSE
+        dst: /usr/share/licenses/cp2exfat/LICENSE
+        packager: archlinux
+        file_info:
+          mode: 0644
+      - src: LICENSE
+        dst: /usr/share/licenses/cp2exfat/LICENSE
+        packager: ipk
+        file_info:
+          mode: 0644
+    rpm:
+      summary: Copy files and directory trees to exFAT file systems
+    archlinux:
+      packager: Christian Korneck <christian@korneck.de>
+
+  # Termux (Android). nfpm moves only bindir to the Termux prefix.
+  - id: termux
+    ids: [termux]
+    package_name: cp2exfat
+    formats: [termux.deb]
+    vendor: Christian Korneck
+    homepage: https://github.com/christian-korneck/cp2exfat
+    maintainer: Christian Korneck <christian@korneck.de>
+    description: *description
+    license: MIT
+    section: utils
+    priority: optional
+    contents:
+      - src: build/cp2exfat.1.gz
+        dst: /data/data/com.termux/files/usr/share/man/man1/cp2exfat.1.gz
+        file_info:
+          mode: 0644
+      - src: LICENSE
+        dst: /data/data/com.termux/files/usr/share/doc/cp2exfat/copyright
+        file_info:
+          mode: 0644
+
+  # Windows MSIX (experimental in GoReleaser). Unsigned; the OID in the
+  # publisher allows installing it with Add-AppxPackage -AllowUnsigned.
+  - id: msix
+    ids: [cp2exfat]
+    package_name: cp2exfat
+    formats: [msix]
+    vendor: Christian Korneck
+    homepage: https://github.com/christian-korneck/cp2exfat
+    maintainer: Christian Korneck <christian@korneck.de>
+    description: *description
+    license: MIT
+    contents:
+      - src: packaging/msix/StoreLogo.png
+        dst: Assets/StoreLogo.png
+      - src: packaging/msix/Square44x44Logo.png
+        dst: Assets/Square44x44Logo.png
+      - src: packaging/msix/Square150x150Logo.png
+        dst: Assets/Square150x150Logo.png
+      - src: README.md
+        dst: README.md
+      - src: LICENSE
+        dst: LICENSE
+      - src: man/cp2exfat.1
+        dst: man/cp2exfat.1
+    msix:
+      publisher: CN=Christian Korneck, OID.2.25.311729368913984317654407730594956997722=1
+      properties:
+        display_name: cp2exfat
+        publisher_display_name: Christian Korneck
+        logo: Assets/StoreLogo.png
+      applications:
+        - id: cp2exfat
+          executable: cp2exfat.exe
+          visual_elements:
+            display_name: cp2exfat
+            description: Copy files and directory trees to exFAT file systems
+            background_color: transparent
+            square150x150_logo: Assets/Square150x150Logo.png
+            square44x44_logo: Assets/Square44x44Logo.png
+
+srpm:
+  enabled: true
+  package_name: cp2exfat
+  spec_file: packaging/rpm/cp2exfat.spec
+  import_path: github.com/christian-korneck/cp2exfat
+  summary: Copy files and directory trees to exFAT file systems
+  description: *description
+  license: MIT
+  license_file_name: LICENSE
+  url: https://github.com/christian-korneck/cp2exfat
+  vendor: Christian Korneck
+  packager: Christian Korneck <christian@korneck.de>
+  maintainer: Christian Korneck <christian@korneck.de>
+  docs: [README.md]
+
+makeselfs:
+  # Self-extracting installers (binary and man page) for Linux and macOS.
+  - id: linux
+    ids: [pkg]
+    goos: [linux]
+    name: cp2exfat
+    description: cp2exfat installer
+    homepage: https://github.com/christian-korneck/cp2exfat
+    maintainer: Christian Korneck <christian@korneck.de>
+    license: MIT
+    keywords: [exfat, cp, copy]
+    script: packaging/makeself/install.sh
+    files:
+      - src: man/cp2exfat.1
+        dst: cp2exfat.1
+      - src: README.md
+        dst: README.md
+      - src: LICENSE
+        dst: LICENSE
+  - id: darwin
+    ids: [cp2exfat]
+    goos: [darwin]
+    goarch: [amd64, arm64]
+    name: cp2exfat
+    description: cp2exfat installer
+    homepage: https://github.com/christian-korneck/cp2exfat
+    maintainer: Christian Korneck <christian@korneck.de>
+    license: MIT
+    keywords: [exfat, cp, copy]
+    script: packaging/makeself/install.sh
+    files:
+      - src: man/cp2exfat.1
+        dst: cp2exfat.1
+      - src: README.md
+        dst: README.md
+      - src: LICENSE
+        dst: LICENSE
+
+flatpak:
+  # flatpak-builder only targets amd64 and arm64; other builds are ignored.
+  # Keep runtime_version in sync with FLATPAK_RUNTIME in release.yml.
+  - ids: [pkg]
+    app_id: io.github.christian_korneck.cp2exfat
+    runtime: org.freedesktop.Platform
+    runtime_version: "25.08"
+    sdk: org.freedesktop.Sdk
+    command: cp2exfat
+    finish_args:
+      - --filesystem=host
+
+snapcrafts:
+  - ids: [snap]
+    name: cp2exfat
+    title: cp2exfat
+    summary: Copy files and directory trees to exFAT file systems
+    description: *description
+    license: MIT
+    base: core24
+    grade: stable
+    confinement: strict
+    publish: false
+    apps:
+      cp2exfat:
+        command: cp2exfat
+        plugs: [home, removable-media]
+    extra_files:
+      - source: man/cp2exfat.1
+        destination: usr/share/man/man1/cp2exfat.1
+        mode: 0644
+
+chocolateys:
+  - name: cp2exfat
+    ids: [archives]
+    title: cp2exfat
+    authors: Christian Korneck
+    owners: Christian Korneck
+    project_url: https://github.com/christian-korneck/cp2exfat
+    project_source_url: https://github.com/christian-korneck/cp2exfat
+    docs_url: https://github.com/christian-korneck/cp2exfat#readme
+    bug_tracker_url: https://github.com/christian-korneck/cp2exfat/issues
+    license_url: https://github.com/christian-korneck/cp2exfat/blob/main/LICENSE
+    copyright: 2026 Christian Korneck
+    tags: exfat cp copy usb cli
+    summary: Copy files and directory trees to exFAT file systems
+    description: *description
+    release_notes: https://github.com/christian-korneck/cp2exfat/releases/tag/v{{ .Version }}
+    # Built and attached to the release by the workflow, not pushed.
+    skip_publish: true
+
+checksum:
+  name_template: checksums.txt
+
+release:
+  # Published by the release workflow once snaps and the Chocolatey package
+  # are attached; GoReleaser does not upload those itself.
+  draft: true
+  replace_existing_draft: true
+  prerelease: auto
+
+changelog:
+  use: git
+  sort: asc
